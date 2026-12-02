@@ -31,7 +31,8 @@ public class BentoSubscriberService : IBentoSubscriberService
         if (string.IsNullOrWhiteSpace(email)) 
             throw new ArgumentNullException(nameof(email));
 
-        var queryParams = new { email = Uri.EscapeDataString(email), uuid = !string.IsNullOrWhiteSpace(uuid) ? Uri.EscapeDataString(uuid) : null };
+        // Raw values: BentoClient URL-encodes query parameters itself.
+        var queryParams = new { email, uuid = !string.IsNullOrWhiteSpace(uuid) ? uuid : null };
         
         return _client.GetAsync<T>("fetch/subscribers", queryParams);
     }

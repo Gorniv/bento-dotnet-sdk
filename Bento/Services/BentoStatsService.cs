@@ -37,7 +37,8 @@ public class BentoStatsService : IBentoStatsService
     {
         if (request == null) throw new ArgumentNullException(nameof(request));
 
-        var parameters = new { site_uuid = Uri.EscapeDataString(request.SiteUuid) };
+        // Raw values: BentoClient URL-encodes query parameters itself.
+        var parameters = new { site_uuid = request.SiteUuid };
         return _client.GetAsync<T>("stats/site", parameters);
     }
 
@@ -70,8 +71,8 @@ public class BentoStatsService : IBentoStatsService
 
         var parameters = new 
         { 
-            site_uuid = Uri.EscapeDataString(request.SiteUuid), 
-            segment_id = Uri.EscapeDataString(request.SegmentId) 
+            site_uuid = request.SiteUuid,
+            segment_id = request.SegmentId
         };
         return _client.GetAsync<T>("stats/segment", parameters);
     }
@@ -105,8 +106,8 @@ public class BentoStatsService : IBentoStatsService
 
         var parameters = new 
         { 
-            site_uuid = Uri.EscapeDataString(request.SiteUuid), 
-            report_id = Uri.EscapeDataString(request.ReportId) 
+            site_uuid = request.SiteUuid,
+            report_id = request.ReportId
         };
         return _client.GetAsync<T>("stats/report", parameters);
     }

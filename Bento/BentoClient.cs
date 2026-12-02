@@ -85,20 +85,25 @@ public class BentoClient : IBentoClient
     private string BuildUrl(string endpoint, object? queryParams)
     {
         var queryList = new List<string>();
+        var hasSiteUuid = false;
 
         if (queryParams != null)
         {
-            var parameters = queryParams.ToDictionary()
-                .Where(kvp => kvp.Value != null)
-                .Select(kvp => $"{WebUtility.UrlEncode(kvp.Key)}={WebUtility.UrlEncode(kvp.Value!.ToString())}");
-
-            queryList.AddRange(parameters);
+            var values = queryParams.ToDictionary().Where(kvp => kvp.Value != null).ToList();
+            hasSiteUuid = values.Any(kvp => kvp.Key == "site_uuid");
+            queryList.AddRange(values.Select(kvp => $"{WebUtility.UrlEncode(kvp.Key)}={WebUtility.UrlEncode(kvp.Value!.ToString())}"));
         }
 
-        // Always append site_uuid
-        queryList.Add($"site_uuid={WebUtility.UrlEncode(_options.SiteUuid)}");
+        // Always append site_uuid, unless the caller passed its own (stats requests do)
+        if (!hasSiteUuid)
+        {
+            queryList.Add($"site_uuid={WebUtility.UrlEncode(_options.SiteUuid)}");
+        }
 
-        var queryString = queryList.Any() ? "?" + string.Join("&", queryList) : "";
+        // Some endpoints arrive with their own (already escaped) query string, e.g. "experimental/geolocation?ip=...":
+        // continue it with '&' instead of starting a second '?'.
+        var separator = endpoint.Contains("?") ? "&" : "?";
+        var queryString = queryList.Any() ? separator + string.Join("&", queryList) : "";
 
         return $"{endpoint}{queryString}";
     }
