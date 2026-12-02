@@ -1,119 +1,114 @@
+using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Bento.Extensions;
 
 namespace Bento.Models;
 
 /// <summary>
-/// Response model for subscriber data from Bento API.
-/// Contains subscriber information including UUID, email, fields and tags.
+/// A subscriber record (<c>type: "visitors"</c>) as Find, Create, Search and Export return it.
+/// See <see href="https://bentonow.com/docs/subscribers" />.
 /// </summary>
 public record SubscriberResponse
 {
-    /// <summary>
-    /// Unique identifier for the subscriber
-    /// </summary>
+    /// <summary>Subscriber id; Bento sends it as a string or a number.</summary>
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Id { get; init; }
-    
-    /// <summary>
-    /// Type of the record (usually "visitors")
-    /// </summary>
+
+    /// <summary>Record type, usually "visitors".</summary>
     [JsonPropertyName("type")]
     public string? Type { get; init; }
-    
-    /// <summary>
-    /// Subscriber attributes containing detailed information
-    /// </summary>
+
     [JsonPropertyName("attributes")]
     public SubscriberAttributes? Attributes { get; init; }
 }
 
-/// <summary>
-/// Subscriber attributes containing detailed subscriber information
-/// </summary>
+/// <summary>Subscriber details. Fields that an endpoint does not return stay null.</summary>
 public record SubscriberAttributes
 {
-    /// <summary>
-    /// Unique UUID for the subscriber
-    /// </summary>
     [JsonPropertyName("uuid")]
     public string? Uuid { get; init; }
-    
-    /// <summary>
-    /// Email address of the subscriber
-    /// </summary>
+
     [JsonPropertyName("email")]
     public string? Email { get; init; }
-    
-    /// <summary>
-    /// Custom fields associated with the subscriber
-    /// </summary>
+
+    /// <summary>Custom fields; values are <see cref="JsonElement"/>s.</summary>
     [JsonPropertyName("fields")]
     public Dictionary<string, object>? Fields { get; init; }
-    
-    /// <summary>
-    /// Array of cached tag IDs associated with the subscriber
-    /// </summary>
+
+    /// <summary>Internal ids of the subscriber's tags (Bento sends them as strings or numbers).</summary>
     [JsonPropertyName("cached_tag_ids")]
+    [JsonConverter(typeof(FlexibleStringListConverter))]
     public IEnumerable<string>? CachedTagIds { get; init; }
-    
-    /// <summary>
-    /// Date when the subscriber was unsubscribed (null if subscribed)
-    /// </summary>
+
+    /// <summary>Tag names (Find Subscriber).</summary>
+    [JsonPropertyName("tags")]
+    public IEnumerable<string>? Tags { get; init; }
+
+    /// <summary>When the subscriber unsubscribed; null while subscribed.</summary>
     [JsonPropertyName("unsubscribed_at")]
     public string? UnsubscribedAt { get; init; }
-    
-    /// <summary>
-    /// Navigation URL for the subscriber in Bento interface
-    /// </summary>
+
+    /// <summary>Why the subscriber unsubscribed, when known (Find Subscriber).</summary>
+    [JsonPropertyName("unsubscribed_reason")]
+    public string? UnsubscribedReason { get; init; }
+
+    /// <summary>First referral, first page and campaign data (Find Subscriber).</summary>
+    [JsonPropertyName("attribution")]
+    public JsonElement? Attribution { get; init; }
+
+    /// <summary>Dashboard URL of the subscriber.</summary>
     [JsonPropertyName("navigation_url")]
     public string? NavigationUrl { get; init; }
+
+    /// <summary>When the subscriber was created (Export Subscribers).</summary>
+    [JsonPropertyName("created_at")]
+    public DateTimeOffset? CreatedAt { get; init; }
+
+    /// <summary>When the subscriber was last updated (Export Subscribers).</summary>
+    [JsonPropertyName("updated_at")]
+    public DateTimeOffset? UpdatedAt { get; init; }
+
+    /// <summary>When the subscriber's latest event was tracked (Export Subscribers); null without events.</summary>
+    [JsonPropertyName("last_event_at")]
+    public DateTimeOffset? LastEventAt { get; init; }
 }
 
-/// <summary>
-/// Response for search subscribers operation containing paginated results
-/// </summary>
+/// <summary>One page of Search Subscribers (up to 100 records).</summary>
 public record SearchSubscribersResponse
 {
-    /// <summary>
-    /// Array of subscriber data matching the search criteria
-    /// </summary>
     [JsonPropertyName("data")]
     public IEnumerable<SubscriberResponse>? Data { get; init; }
-    
-    /// <summary>
-    /// Metadata about the search including pagination and query info
-    /// </summary>
+
     [JsonPropertyName("meta")]
     public SearchMetadata? Meta { get; init; }
 }
 
-/// <summary>
-/// Metadata for search results including pagination and query details
-/// </summary>
+/// <summary>Page number and the filters Bento resolved (tag names and their ids).</summary>
 public record SearchMetadata
 {
-    /// <summary>
-    /// Current page number
-    /// </summary>
     [JsonPropertyName("page")]
     public int Page { get; init; }
-    
-    /// <summary>
-    /// Query parameters used for the search
-    /// </summary>
+
     [JsonPropertyName("query")]
-    public object? Query { get; init; }
+    public JsonElement? Query { get; init; }
 }
 
-/// <summary>
-/// Response for batch import operations containing result count
-/// </summary>
+/// <summary>Answer of Import Subscribers: queued and rejected rows.</summary>
 public record ImportSubscribersResponse
 {
-    /// <summary>
-    /// Number of subscribers successfully processed
-    /// </summary>
-    [JsonPropertyName("result")]
-    public int Result { get; init; }
+    /// <summary>Rows queued for import.</summary>
+    [JsonPropertyName("results")]
+    public int Results { get; init; }
+
+    /// <summary>Rows Bento rejected.</summary>
+    [JsonPropertyName("failed")]
+    public int Failed { get; init; }
+
+    /// <summary>Old name of <see cref="Results"/>; the API field is <c>results</c>.</summary>
+    [JsonIgnore]
+    [Obsolete("Use Results: Bento answers with \"results\" and \"failed\".")]
+    public int Result => Results;
 }

@@ -15,6 +15,23 @@ public record ReportStatsResponse
     /// </summary>
     [JsonPropertyName("report_data")]
     public ReportData? ReportData { get; init; }
+
+    /// <summary>Report rows when Bento answers without the <c>report_data</c> wrapper (the shape the OpenAPI spec and Node SDK use).</summary>
+    [JsonPropertyName("data")]
+    public object? Data { get; init; }
+
+    [JsonPropertyName("chart_style")]
+    public string? ChartStyle { get; init; }
+
+    [JsonPropertyName("report_type")]
+    public string? ReportType { get; init; }
+
+    [JsonPropertyName("report_name")]
+    public string? ReportName { get; init; }
+
+    [JsonPropertyName("report_id")]
+    [System.Text.Json.Serialization.JsonConverter(typeof(Bento.Extensions.FlexibleStringConverter))]
+    public string? ReportId { get; init; }
 }
 
 /// <summary>

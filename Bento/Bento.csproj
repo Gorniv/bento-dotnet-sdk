@@ -6,9 +6,9 @@
         <Nullable>enable</Nullable>
         <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
         <PackageId>Bento.SDK</PackageId>
-        <Version>1.0.0</Version>
-        <AssemblyVersion>1.0.0.0</AssemblyVersion>
-        <FileVersion>1.0.0.0</FileVersion>
+        <Version>2.0.0</Version>
+        <AssemblyVersion>2.0.0.0</AssemblyVersion>
+        <FileVersion>2.0.0.0</FileVersion>
         <Authors>bentonow.com</Authors>
         <Description>Bento .NET SDK for email marketing and automation. Includes comprehensive examples and documentation.</Description>
         <PackageProjectUrl>https://github.com/bentonow/bento-dotnet-sdk</PackageProjectUrl>
@@ -27,7 +27,6 @@
         <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0"/>
         <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.0"/>
         <PackageReference Include="System.Text.Json" Version="10.0.0"/>
-        <PackageReference Include="Microsoft.CSharp" Version="4.7.0"/>
         <PackageReference Include="IsExternalInit" Version="1.0.3">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>

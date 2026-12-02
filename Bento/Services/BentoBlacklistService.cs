@@ -1,17 +1,13 @@
 using System;
-using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Bento.Extensions;
 using Bento.Models;
 
 namespace Bento.Services;
 
-/// <summary>
-/// Service for checking domains and IP addresses against blacklists via Bento API.
-/// Uses experimental/blacklist.json endpoint (<see href="https://docs.bentonow.com/utility" />).
-/// Validates IP or domain name with industry email reputation services to check for delivery issues.
-/// Returns reputation check results from multiple providers: Spamhaus, Nordspam, Spfbl, Sorbs, Abusix.
-/// A true value for any provider indicates a problem with the domain/IP.
-/// </summary>
+/// <inheritdoc />
 public class BentoBlacklistService : IBentoBlacklistService
 {
     private readonly IBentoClient _client;
@@ -21,40 +17,36 @@ public class BentoBlacklistService : IBentoBlacklistService
         _client = client ?? throw new ArgumentNullException(nameof(client));
     }
 
-    /// <summary>
-    /// Check blacklist status for domain or IP address (generic response)
-    /// </summary>
-    /// <typeparam name="T">Response type</typeparam>
-    /// <param name="request">Blacklist check request with domain and/or IP address</param>
-    /// <returns>Generic blacklist check response</returns>
-    public Task<BentoResponse<T>> GetBlacklistStatusAsync<T>(BlacklistStatusRequest request)
+    /// <inheritdoc />
+    public Task<BentoResponse<T>> GetBlacklistStatusAsync<T>(BlacklistStatusRequest request, CancellationToken cancellationToken = default)
     {
         if (request == null) throw new ArgumentNullException(nameof(request));
-        
-        var queryParams = new List<string>();
-        if (!string.IsNullOrEmpty(request.Domain))
-            queryParams.Add($"domain={Uri.EscapeDataString(request.Domain)}");
-        if (!string.IsNullOrEmpty(request.IpAddress))
-            queryParams.Add($"ip={Uri.EscapeDataString(request.IpAddress)}");
-            
-        var query = string.Join("&", queryParams);
-        return _client.GetAsync<T>($"experimental/blacklist.json?{query}");
+        if (string.IsNullOrWhiteSpace(request.Domain) == string.IsNullOrWhiteSpace(request.IpAddress))
+            throw new ArgumentException("Provide either a domain or an IPv4 address", nameof(request));
+
+        // Raw values: BentoClient URL-encodes them. The old path "experimental/blacklist.json" is legacy.
+        var query = new
+        {
+            domain = string.IsNullOrWhiteSpace(request.Domain) ? null : request.Domain,
+            ip = string.IsNullOrWhiteSpace(request.IpAddress) ? null : request.IpAddress
+        };
+        return _client.GetAsync<T>("experimental/blacklist", query, cancellationToken);
     }
 
-    /// <summary>
-    /// Check blacklist status for domain or IP address
-    /// Provide either domain (without protocol) or IPv4 address to check against reputation services
-    /// </summary>
-    /// <param name="request">Blacklist check request with domain and/or IP address</param>
-    /// <returns>Blacklist check results (Results can be null if all checks return false)</returns>
-    /// <exception cref="BentoException">Thrown when blacklist check fails</exception>
-    public async Task<BlacklistResponse> GetBlacklistStatusAsync(BlacklistStatusRequest request)
+    /// <inheritdoc />
+    public async Task<BlacklistResponse> GetBlacklistStatusAsync(BlacklistStatusRequest request, CancellationToken cancellationToken = default)
     {
-        var response = await GetBlacklistStatusAsync<BlacklistResponse[]>(request);
-        if (response.Success && response.Data != null && response.Data.Length > 0)
+        var response = await GetBlacklistStatusAsync<JsonElement>(request, cancellationToken).ConfigureAwait(false);
+        var root = response.GetDataOrThrow("Blacklist check");
+
+        // Bento answers an object; the docs' example wraps it in "data": [ … ], so accept both.
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
         {
-            return response.Data[0];
+            root = data.GetArrayLength() > 0 ? data[0] : default;
         }
-        throw new BentoException(response.Error ?? "Blacklist check failed", response.StatusCode);
+
+        return root.ValueKind == JsonValueKind.Object
+            ? root.Deserialize<BlacklistResponse>(BentoJson.Options) ?? new BlacklistResponse()
+            : throw new BentoException("Blacklist check: Bento returned no result", response.StatusCode);
     }
 }

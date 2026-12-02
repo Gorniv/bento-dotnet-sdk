@@ -1,4 +1,6 @@
+using System;
 using System.Text.Json.Serialization;
+using Bento.Extensions;
 
 namespace Bento.Models;
 
@@ -12,6 +14,7 @@ public class FieldResponse
     /// The unique identifier of the field.
     /// </summary>
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Id { get; set; }
 
     /// <summary>
@@ -50,6 +53,10 @@ public class FieldAttributes
     /// </summary>
     [JsonPropertyName("whitelisted")]
     public bool? Whitelisted { get; set; }
+
+    /// <summary>When the field was created.</summary>
+    [JsonPropertyName("created_at")]
+    public DateTimeOffset? CreatedAt { get; set; }
 }
 
 /// <summary>

@@ -41,8 +41,11 @@ builder.Services.AddBentoClient(builder.Configuration);
 - **Email Management**: Send transactional emails
 - **Tag & Field Management**: Organize subscriber data
 - **Broadcasting**: Manage email campaigns
-- **Analytics**: Access stats and reporting data
-- **Experimental Features**: Email validation, content moderation, geolocation
+- **Analytics**: Site, segment, report and ads stats
+- **Exports, Segments, Sequences, Workflows, Templates**: Cursor exports, segment matching, sequence emails, workflow proposals, Liquid render and test sends
+- **Chat, Push, Delivery, Data Deletion**: Bento Chat, push notifications, delivery reports and GDPR deletion requests
+- **Reliability**: CancellationToken everywhere, automatic retry of HTTP 429 honoring Retry-After
+- **Experimental Features**: Email validation, content moderation, blacklist checks
 
 ## Complete Examples
 
@@ -50,7 +53,7 @@ The README included in this package contains comprehensive examples for all feat
 
 ## Support
 
-- Documentation: [https://docs.bentonow.com](https://docs.bentonow.com)
+- Documentation: [https://bentonow.com/docs](https://bentonow.com/docs)
 - GitHub: [https://github.com/bentonow/bento-dotnet-sdk](https://github.com/bentonow/bento-dotnet-sdk)
 - Discord: [https://discord.gg/ssXXFRmt5F](https://discord.gg/ssXXFRmt5F)
 - Email: jesse@bentonow.com

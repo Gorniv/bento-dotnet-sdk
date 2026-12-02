@@ -1,154 +1,70 @@
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Bento.Models;
 
 namespace Bento.Services;
 
 /// <summary>
-/// Service for managing subscribers via Bento API.
-/// Provides functionality for creating, finding, searching, importing subscribers and running commands.
-/// Uses subscribers endpoints (<see href="https://docs.bentonow.com/subscribers" />).
-/// 
-/// Main capabilities:
-/// - Find individual subscribers by email or UUID
-/// - Create new subscribers  
-/// - Import multiple subscribers (1-1000 per request)
-/// - Search subscribers with date-based filtering (Enterprise only)
-/// - Run commands to modify subscriber data (add/remove tags, fields, subscribe/unsubscribe, etc.)
+/// Subscribers: find, create, import, search, activity, and commands.
+/// See <see href="https://bentonow.com/docs/subscribers" />.
 /// </summary>
+/// <remarks>
+/// Import (<c>batch/subscribers</c>) goes through background queues and does not trigger flows; changes may take a few minutes
+/// to show. Commands are queued too and are applied with a delay. Search and Export need "Allow Export and Search API".
+/// For large exports see <see cref="IBentoExportService"/>.
+/// </remarks>
 public interface IBentoSubscriberService
 {
-    /// <summary>
-    /// Find a subscriber by email address or UUID.
-    /// Returns the subscriber details if found.
-    /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="email">Email address to search for</param>
-    /// <param name="uuid">Optional UUID to search for instead of email</param>
-    /// <returns>Generic response containing subscriber data</returns>
-    Task<BentoResponse<T>> FindSubscriberAsync<T>(string email, string? uuid = null);
-    
-    /// <summary>
-    /// Find a subscriber by email address or UUID.
-    /// Returns the subscriber details if found.
-    /// </summary>
-    /// <param name="email">Email address to search for</param>
-    /// <param name="uuid">Optional UUID to search for instead of email</param>
-    /// <returns>Subscriber data if found</returns>
-    /// <exception cref="BentoException">Thrown when request fails</exception>
-    Task<SubscriberResponse> FindSubscriberAsync(string email, string? uuid = null);
-    
-    /// <summary>
-    /// Find a subscriber using a structured request.
-    /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="request">Request containing email or UUID to search for</param>
-    /// <returns>Generic response containing subscriber data</returns>
-    Task<BentoResponse<T>> FindSubscriberAsync<T>(FindSubscriberRequest request);
-    
-    /// <summary>
-    /// Find a subscriber using a structured request.
-    /// </summary>
-    /// <param name="request">Request containing email or UUID to search for</param>
-    /// <returns>Subscriber data if found</returns>
-    /// <exception cref="BentoException">Thrown when request fails</exception>
-    Task<SubscriberResponse> FindSubscriberAsync(FindSubscriberRequest request);
+    /// <summary>Finds a subscriber by email, or by UUID when <paramref name="uuid"/> is set (the email may then be empty).</summary>
+    Task<BentoResponse<T>> FindSubscriberAsync<T>(string email, string? uuid = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Finds a subscriber by email or UUID; null when Bento does not know it.</summary>
+    Task<SubscriberResponse?> FindSubscriberAsync(string email, string? uuid = null, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="FindSubscriberAsync{T}(string, string?, CancellationToken)"/>
+    Task<BentoResponse<T>> FindSubscriberAsync<T>(FindSubscriberRequest request, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="FindSubscriberAsync(string, string?, CancellationToken)"/>
+    Task<SubscriberResponse?> FindSubscriberAsync(FindSubscriberRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Creates a subscriber (<c>POST fetch/subscribers</c>); this may trigger automations.</summary>
+    Task<BentoResponse<T>> CreateSubscriberAsync<T>(SubscriberRequest subscriber, CancellationToken cancellationToken = default);
+
+    /// <summary>Creates a subscriber and returns it.</summary>
+    Task<SubscriberResponse> CreateSubscriberAsync(SubscriberRequest subscriber, CancellationToken cancellationToken = default);
+
+    /// <summary>Imports or updates 1–1000 subscribers (<c>batch/subscribers</c>). Does not trigger flows.</summary>
+    Task<BentoResponse<T>> ImportSubscribersAsync<T>(IEnumerable<SubscriberRequest> subscribers, CancellationToken cancellationToken = default);
+
+    /// <summary>Imports subscribers and returns how many rows were queued and rejected.</summary>
+    Task<ImportSubscribersResponse> ImportSubscribersAsync(IEnumerable<SubscriberRequest> subscribers, CancellationToken cancellationToken = default);
+
+    /// <summary>Searches subscribers (<c>GET fetch/search</c>, up to 100 per page) by tags, segment and date ranges.</summary>
+    Task<BentoResponse<T>> SearchSubscribersAsync<T>(SearchSubscribersRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Searches subscribers and returns one page.</summary>
+    Task<SearchSubscribersResponse> SearchSubscribersAsync(SearchSubscribersRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Create a new subscriber and queue them for indexing.
-    /// Triggers flows and automations.
+    /// Engagement summary and latest events of one subscriber (<c>GET fetch/subscribers/activity</c>), by email or UUID.
+    /// <paramref name="limit"/> is 1–100 recent events (Bento's default is 25).
     /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="subscriber">Subscriber data to create</param>
-    /// <returns>Generic response containing created subscriber data</returns>
-    Task<BentoResponse<T>> CreateSubscriberAsync<T>(SubscriberRequest subscriber);
-    
-    /// <summary>
-    /// Create a new subscriber and queue them for indexing.
-    /// Triggers flows and automations.
-    /// </summary>
-    /// <param name="subscriber">Subscriber data to create</param>
-    /// <returns>Created subscriber data</returns>
-    /// <exception cref="BentoException">Thrown when creation fails</exception>
-    Task<SubscriberResponse> CreateSubscriberAsync(SubscriberRequest subscriber);
+    Task<BentoResponse<T>> GetSubscriberActivityAsync<T>(string? email, string? uuid = null, int? limit = null, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Import multiple subscribers (1-1000 per request).
-    /// Uses background import processes and does not trigger flows/automations.
-    /// Updates may take up to 5 minutes to reflect.
-    /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="subscribers">Collection of subscribers to import</param>
-    /// <returns>Generic response containing import result count</returns>
-    Task<BentoResponse<T>> ImportSubscribersAsync<T>(IEnumerable<SubscriberRequest> subscribers);
-    
-    /// <summary>
-    /// Import multiple subscribers (1-1000 per request).
-    /// Uses background import processes and does not trigger flows/automations.
-    /// Updates may take up to 5 minutes to reflect.
-    /// </summary>
-    /// <param name="subscribers">Collection of subscribers to import</param>
-    /// <returns>Import result with count of processed subscribers</returns>
-    /// <exception cref="BentoException">Thrown when import fails</exception>
-    Task<ImportSubscribersResponse> ImportSubscribersAsync(IEnumerable<SubscriberRequest> subscribers);
+    /// <summary>Subscriber activity; null when the address is not a subscriber of the site (HTTP 404).</summary>
+    Task<BentoResource<SubscriberActivityAttributes>?> GetSubscriberActivityAsync(string? email, string? uuid = null, int? limit = null,
+        CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Search subscribers with date-based filtering and pagination.
-    /// Returns the most recent 100 subscribers with filtering options.
-    /// Note: This endpoint is limited to Bento Enterprise customers only.
-    /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="request">Search criteria including page number and date filters</param>
-    /// <returns>Generic response containing search results</returns>
-    Task<BentoResponse<T>> SearchSubscribersAsync<T>(SearchSubscribersRequest request);
-    
-    /// <summary>
-    /// Search subscribers with date-based filtering and pagination.
-    /// Returns the most recent 100 subscribers with filtering options.
-    /// Note: This endpoint is limited to Bento Enterprise customers only.
-    /// </summary>
-    /// <param name="request">Search criteria including page number and date filters</param>
-    /// <returns>Search results with subscriber data and pagination metadata</returns>
-    /// <exception cref="BentoException">Thrown when search fails</exception>
-    Task<SearchSubscribersResponse> SearchSubscribersAsync(SearchSubscribersRequest request);
+    /// <summary>Queues one command (<c>fetch/commands</c>). Same as <see cref="IBentoCommandService.ExecuteCommandAsync{T}"/>.</summary>
+    Task<BentoResponse<T>> RunCommandAsync<T>(CommandRequest command, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Execute a single command to modify subscriber data.
-    /// Commands include: add_tag, remove_tag, add_field, remove_field, subscribe, unsubscribe, change_email.
-    /// Note: This endpoint has delayed response and is not recommended for most use cases.
-    /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="command">Command to execute</param>
-    /// <returns>Generic response containing updated subscriber data</returns>
-    Task<BentoResponse<T>> RunCommandAsync<T>(CommandRequest command);
-    
-    /// <summary>
-    /// Execute a single command to modify subscriber data.
-    /// Commands include: add_tag, remove_tag, add_field, remove_field, subscribe, unsubscribe, change_email.
-    /// Note: This endpoint has delayed response and is not recommended for most use cases.
-    /// </summary>
-    /// <param name="command">Command to execute</param>
-    /// <returns>Updated subscriber data</returns>
-    /// <exception cref="BentoException">Thrown when command execution fails</exception>
-    Task<SubscriberResponse> RunCommandAsync(CommandRequest command);
+    /// <summary>Queues one command and returns how many were accepted.</summary>
+    Task<BentoBatchResult> RunCommandAsync(CommandRequest command, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Execute multiple commands to modify subscriber data in batch.
-    /// Commands include: add_tag, remove_tag, add_field, remove_field, subscribe, unsubscribe, change_email.
-    /// Note: This endpoint has delayed response and is not recommended for most use cases.
-    /// </summary>
-    /// <typeparam name="T">Type to deserialize the response to</typeparam>
-    /// <param name="commands">Collection of commands to execute</param>
-    /// <returns>Generic response containing updated subscriber data</returns>
-    Task<BentoResponse<T>> RunCommandsAsync<T>(IEnumerable<CommandRequest> commands);
-    
-    /// <summary>
-    /// Execute multiple commands to modify subscriber data in batch.
-    /// Commands include: add_tag, remove_tag, add_field, remove_field, subscribe, unsubscribe, change_email.
-    /// Note: This endpoint has delayed response and is not recommended for most use cases.
-    /// </summary>
-    /// <param name="commands">Collection of commands to execute</param>
-    /// <returns>Updated subscriber data</returns>
-    /// <exception cref="BentoException">Thrown when command execution fails</exception>
-    Task<SubscriberResponse> RunCommandsAsync(IEnumerable<CommandRequest> commands);
+    /// <summary>Queues 1–100 commands in one request.</summary>
+    Task<BentoResponse<T>> RunCommandsAsync<T>(IEnumerable<CommandRequest> commands, CancellationToken cancellationToken = default);
+
+    /// <summary>Queues 1–100 commands and returns how many were accepted.</summary>
+    Task<BentoBatchResult> RunCommandsAsync(IEnumerable<CommandRequest> commands, CancellationToken cancellationToken = default);
 }

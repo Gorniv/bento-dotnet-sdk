@@ -1,86 +1,59 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using Bento.Extensions;
 using Bento.Models;
 
 namespace Bento.Services;
 
-/// <summary>
-/// Implementation of command execution service for Bento API.
-/// Provides functionality for running single commands or batch operations to modify subscriber data.
-/// See <see href="https://docs.bentonow.com/subscribers#run-command" /> for API documentation.
-/// </summary>
+/// <inheritdoc />
 public class BentoCommandService : IBentoCommandService
 {
     private readonly IBentoClient _client;
 
-    /// <summary>
-    /// Initializes a new instance of the BentoCommandService
-    /// </summary>
-    /// <param name="client">Bento HTTP client for API communication</param>
-    /// <exception cref="ArgumentNullException">Thrown when client is null</exception>
     public BentoCommandService(IBentoClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
     }
 
     /// <inheritdoc />
-    public Task<BentoResponse<T>> ExecuteCommandAsync<T>(CommandRequest command)
+    public Task<BentoResponse<T>> ExecuteCommandAsync<T>(CommandRequest command, CancellationToken cancellationToken = default)
     {
-        if (command == null) 
-            throw new ArgumentNullException(nameof(command));
-            
-        return ExecuteBatchCommandsAsync<T>(new[] { command });
-    }
-    
-    /// <inheritdoc />
-    public async Task<SubscriberResponse> ExecuteCommandAsync(CommandRequest command)
-    {
-        var response = await ExecuteCommandAsync<SubscriberResponse>(command);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Execute command failed", response.StatusCode);
+        if (command == null) throw new ArgumentNullException(nameof(command));
+        return ExecuteBatchCommandsAsync<T>(new[] { command }, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<BentoResponse<T>> ExecuteBatchCommandsAsync<T>(IEnumerable<CommandRequest> commands)
+    public async Task<BentoBatchResult> ExecuteCommandAsync(CommandRequest command, CancellationToken cancellationToken = default)
     {
-        if (commands == null) 
-            throw new ArgumentNullException(nameof(commands));
+        var response = await ExecuteCommandAsync<BentoBatchResult>(command, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Execute command");
+    }
 
-        var commandsList = commands.ToList();
-        
-        if (commandsList.Count == 0)
-            throw new ArgumentException("At least one command is required", nameof(commands));
+    /// <inheritdoc />
+    public Task<BentoResponse<T>> ExecuteBatchCommandsAsync<T>(IEnumerable<CommandRequest> commands, CancellationToken cancellationToken = default) =>
+        _client.PostAsync<T>("fetch/commands", new BatchCommandRequest { Command = Validate(commands) }, cancellationToken);
 
-        // Validate all commands
-        foreach (var cmd in commandsList)
+    /// <inheritdoc />
+    public async Task<BentoBatchResult> ExecuteBatchCommandsAsync(IEnumerable<CommandRequest> commands, CancellationToken cancellationToken = default)
+    {
+        var response = await ExecuteBatchCommandsAsync<BentoBatchResult>(commands, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Execute batch commands");
+    }
+
+    /// <summary>1–100 commands, each with a command name and an email.</summary>
+    internal static List<CommandRequest> Validate(IEnumerable<CommandRequest> commands)
+    {
+        var list = BentoRequestHelpers.Batch(commands, BentoRequestHelpers.MaxCommandsPerRequest, nameof(commands), "command");
+        foreach (var command in list)
         {
-            if (cmd == null)
-                throw new ArgumentException("Commands collection cannot contain null elements", nameof(commands));
-                
-            if (string.IsNullOrWhiteSpace(cmd.Command))
+            if (string.IsNullOrWhiteSpace(command.Command))
                 throw new ArgumentException("All commands must have valid Command property", nameof(commands));
-                
-            if (string.IsNullOrWhiteSpace(cmd.Email))
+            if (string.IsNullOrWhiteSpace(command.Email))
                 throw new ArgumentException("All commands must have valid Email property", nameof(commands));
         }
 
-        var request = new BatchCommandRequest { Command = commandsList };
-        return _client.PostAsync<T>("fetch/commands", request);
-    }
-    
-    /// <inheritdoc />
-    public async Task<SubscriberResponse> ExecuteBatchCommandsAsync(IEnumerable<CommandRequest> commands)
-    {
-        var response = await ExecuteBatchCommandsAsync<SubscriberResponse>(commands);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Execute batch commands failed", response.StatusCode);
+        return list;
     }
 }

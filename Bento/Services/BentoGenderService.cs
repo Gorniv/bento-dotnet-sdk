@@ -1,16 +1,11 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Bento.Models;
 
 namespace Bento.Services;
 
-/// <summary>
-/// Service for gender prediction via Bento API.
-/// Uses experimental/gender endpoint (<see href="https://docs.bentonow.com/utility" />).
-/// Guesses gender based on first/last name using US Census Data.
-/// Works best with US users as it uses US Census Data to make predictions.
-/// Always returns a confidence level with the prediction.
-/// </summary>
+/// <inheritdoc />
 public class BentoGenderService : IBentoGenderService
 {
     private readonly IBentoClient _client;
@@ -20,33 +15,18 @@ public class BentoGenderService : IBentoGenderService
         _client = client ?? throw new ArgumentNullException(nameof(client));
     }
 
-    /// <summary>
-    /// Predict gender based on name (generic response)
-    /// </summary>
-    /// <typeparam name="T">Response type</typeparam>
-    /// <param name="request">Gender prediction request with full name or last name</param>
-    /// <returns>Generic gender prediction response</returns>
-    public Task<BentoResponse<T>> PredictGenderAsync<T>(GenderRequest request)
+    /// <inheritdoc />
+    public Task<BentoResponse<T>> PredictGenderAsync<T>(GenderRequest request, CancellationToken cancellationToken = default)
     {
         if (request == null) throw new ArgumentNullException(nameof(request));
-        
-        return _client.PostAsync<T>("experimental/gender", new { name = request.FullName });
+        if (string.IsNullOrWhiteSpace(request.FullName)) throw new ArgumentException("Name is required", nameof(request));
+        return _client.PostAsync<T>("experimental/gender", new { name = request.FullName }, cancellationToken);
     }
 
-    /// <summary>
-    /// Predict gender based on name
-    /// Uses US Census Data - works best with US users
-    /// </summary>
-    /// <param name="request">Gender prediction request with full name or last name</param>
-    /// <returns>Gender prediction with confidence level</returns>
-    /// <exception cref="BentoException">Thrown when gender prediction fails</exception>
-    public async Task<GenderResponse> PredictGenderAsync(GenderRequest request)
+    /// <inheritdoc />
+    public async Task<GenderResponse> PredictGenderAsync(GenderRequest request, CancellationToken cancellationToken = default)
     {
-        var response = await PredictGenderAsync<GenderResponse>(request);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Gender prediction failed", response.StatusCode);
+        var response = await PredictGenderAsync<GenderResponse>(request, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Gender prediction");
     }
 }

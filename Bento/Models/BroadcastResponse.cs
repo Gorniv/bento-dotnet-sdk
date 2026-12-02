@@ -1,138 +1,247 @@
 using System;
+using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Bento.Extensions;
 
 namespace Bento.Models;
 
-/// <summary>
-/// Response model for broadcast operations.
-/// Contains broadcast details with stats and template information.
-/// </summary>
+/// <summary>A broadcast in Get Broadcasts. See <see href="https://bentonow.com/docs/broadcasts" />.</summary>
 public record BroadcastResponse
 {
-    /// <summary>
-    /// Unique identifier of the broadcast.
-    /// </summary>
+    /// <summary>Broadcast id; Bento sends it as a string or a number.</summary>
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Type of the broadcast.
-    /// </summary>
     [JsonPropertyName("type")]
     public string Type { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Broadcast attributes including name, template, and statistics.
-    /// </summary>
     [JsonPropertyName("attributes")]
     public BroadcastAttributes Attributes { get; init; } = new();
 }
 
-/// <summary>
-/// Broadcast attributes containing detailed information about the broadcast.
-/// </summary>
 public record BroadcastAttributes
 {
-    /// <summary>
-    /// Name of the broadcast campaign.
-    /// </summary>
     [JsonPropertyName("name")]
     public string Name { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Shareable URL for the broadcast.
-    /// </summary>
+    /// <summary><c>draft</c>, <c>scheduled</c>, <c>paused</c>, <c>canceled</c>, <c>sending</c> or <c>sent</c>, when Bento sends it.</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; init; }
+
     [JsonPropertyName("share_url")]
     public string ShareUrl { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Template information for the broadcast email.
-    /// </summary>
+    /// <summary>The email. Drafts return only <see cref="BroadcastTemplate.TemplateId"/>; use Get Broadcast for their content.</summary>
     [JsonPropertyName("template")]
     public BroadcastTemplate Template { get; init; } = new();
 
-    /// <summary>
-    /// Date and time when the broadcast was created.
-    /// </summary>
     [JsonPropertyName("created_at")]
     public DateTime CreatedAt { get; init; }
 
-    /// <summary>
-    /// Date and time when the final batch was sent. Can be null if not yet sent.
-    /// </summary>
     [JsonPropertyName("sent_final_batch_at")]
     public DateTime? SentFinalBatchAt { get; init; }
 
-    /// <summary>
-    /// Scheduled date and time for sending the broadcast. Can be null for immediate sending.
-    /// </summary>
     [JsonPropertyName("send_at")]
     public DateTime? SendAt { get; init; }
 
-    /// <summary>
-    /// Statistics for the broadcast including open rates.
-    /// </summary>
     [JsonPropertyName("stats")]
     public BroadcastStats Stats { get; init; } = new();
 }
 
-/// <summary>
-/// Template information for broadcast email.
-/// </summary>
 public record BroadcastTemplate
 {
-    /// <summary>
-    /// Subject line of the email.
-    /// </summary>
+    [JsonPropertyName("template_id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? TemplateId { get; init; }
+
     [JsonPropertyName("subject")]
     public string Subject { get; init; } = string.Empty;
 
-    /// <summary>
-    /// Recipient information.
-    /// </summary>
     [JsonPropertyName("to")]
     public string To { get; init; } = string.Empty;
 
-    /// <summary>
-    /// HTML content of the email.
-    /// </summary>
     [JsonPropertyName("html")]
     public string Html { get; init; } = string.Empty;
 }
 
-/// <summary>
-/// Statistics for broadcast performance.
-/// </summary>
+/// <summary>Performance of a sent broadcast.</summary>
 public record BroadcastStats
 {
-    /// <summary>
-    /// Open rate percentage for the broadcast.
-    /// </summary>
     [JsonPropertyName("open_rate")]
     public decimal OpenRate { get; init; }
+
+    [JsonPropertyName("recipients")]
+    public int? Recipients { get; init; }
+
+    [JsonPropertyName("total_opens")]
+    public int? TotalOpens { get; init; }
+
+    [JsonPropertyName("total_clicks")]
+    public int? TotalClicks { get; init; }
+
+    /// <summary>Clicks per link.</summary>
+    [JsonPropertyName("click_breakdown")]
+    public JsonElement? ClickBreakdown { get; init; }
+
+    [JsonPropertyName("unsubscribes")]
+    public int? Unsubscribes { get; init; }
+
+    [JsonPropertyName("spam")]
+    public int? Spam { get; init; }
 }
 
-/// <summary>
-/// Response model for batch broadcast creation.
-/// Contains the count of broadcasts queued for processing.
-/// </summary>
+/// <summary>Answer of Create Broadcasts: created drafts or schedules, and the items Bento rejected.</summary>
 public record BatchBroadcastResponse
 {
-    /// <summary>
-    /// Number of broadcasts that were queued for processing.
-    /// </summary>
+    /// <summary>Broadcasts created.</summary>
     [JsonPropertyName("results")]
     public int Results { get; init; }
+
+    /// <summary>Broadcasts rejected; see <see cref="Failures"/>.</summary>
+    [JsonPropertyName("failed")]
+    public int Failed { get; init; }
+
+    [JsonPropertyName("broadcasts")]
+    public List<CreatedBroadcast>? Broadcasts { get; init; }
+
+    [JsonPropertyName("failures")]
+    public List<BroadcastFailure>? Failures { get; init; }
 }
 
-/// <summary>
-/// Container for broadcast list responses.
-/// </summary>
+public record CreatedBroadcast
+{
+    [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Id { get; init; }
+
+    [JsonPropertyName("template_id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? TemplateId { get; init; }
+
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    /// <summary>Link to the broadcast in the Bento app.</summary>
+    [JsonPropertyName("dashboard_url")]
+    public string? DashboardUrl { get; init; }
+}
+
+public record BroadcastFailure
+{
+    /// <summary>Position of the item in the request.</summary>
+    [JsonPropertyName("index")]
+    public int Index { get; init; }
+
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; init; }
+}
+
+/// <summary>A page of Get Broadcasts (10 per page).</summary>
 public record BroadcastListResponse
 {
-    /// <summary>
-    /// List of broadcasts returned by the API.
-    /// </summary>
     [JsonPropertyName("data")]
     public BroadcastResponse[] Data { get; init; } = Array.Empty<BroadcastResponse>();
+}
+
+/// <summary>One broadcast with content, author, audience and schedule (Get Broadcast, Update Broadcast).</summary>
+public record BroadcastDetailAttributes
+{
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    /// <summary><c>draft</c>, <c>scheduled</c>, <c>paused</c>, <c>canceled</c>, <c>sending</c> or <c>sent</c>.</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; init; }
+
+    [JsonPropertyName("subject")]
+    public string? Subject { get; init; }
+
+    [JsonPropertyName("preview_text")]
+    public string? PreviewText { get; init; }
+
+    [JsonPropertyName("html")]
+    public string? Html { get; init; }
+
+    [JsonPropertyName("template_id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? TemplateId { get; init; }
+
+    [JsonPropertyName("author")]
+    public BroadcastAuthor? Author { get; init; }
+
+    [JsonPropertyName("audience")]
+    public BroadcastAudience? Audience { get; init; }
+
+    [JsonPropertyName("send_at")]
+    public DateTimeOffset? SendAt { get; init; }
+
+    /// <summary>When the broadcast was approved; null means it will not send.</summary>
+    [JsonPropertyName("approved_at")]
+    public DateTimeOffset? ApprovedAt { get; init; }
+
+    [JsonPropertyName("batch_size_per_hour")]
+    public int? BatchSizePerHour { get; init; }
+
+    [JsonPropertyName("created_at")]
+    public DateTimeOffset? CreatedAt { get; init; }
+
+    [JsonPropertyName("sent_final_batch_at")]
+    public DateTimeOffset? SentFinalBatchAt { get; init; }
+
+    [JsonPropertyName("share_url")]
+    public string? ShareUrl { get; init; }
+
+    [JsonPropertyName("stats")]
+    public BroadcastStats? Stats { get; init; }
+}
+
+public record BroadcastAuthor
+{
+    [JsonPropertyName("id")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? Id { get; init; }
+
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+}
+
+/// <summary>Who receives a broadcast.</summary>
+public record BroadcastAudience
+{
+    [JsonPropertyName("segment_ids")]
+    [JsonConverter(typeof(FlexibleStringListConverter))]
+    public IEnumerable<string>? SegmentIds { get; init; }
+
+    /// <summary>Tag names a subscriber must all have.</summary>
+    [JsonPropertyName("inclusive_tags")]
+    public List<string>? InclusiveTags { get; init; }
+
+    /// <summary>Tag names that exclude a subscriber who has any of them.</summary>
+    [JsonPropertyName("exclusive_tags")]
+    public List<string>? ExclusiveTags { get; init; }
+
+    /// <summary>Saved visitor query rules, or null.</summary>
+    [JsonPropertyName("visitor_query")]
+    public JsonElement? VisitorQuery { get; init; }
+}
+
+/// <summary>An author of the site (Get Authors); pass its id as <c>author_id</c> of a broadcast.</summary>
+public record AuthorAttributes
+{
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
+
+    [JsonPropertyName("created_at")]
+    public DateTimeOffset? CreatedAt { get; init; }
 }

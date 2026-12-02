@@ -15,7 +15,7 @@ public record SiteStatsRequest
     /// This parameter is required.
     /// </summary>
     /// <example>550e8400-e29b-41d4-a716-446655440000</example>
-    [Required]
+    /// <summary>Site to read; empty uses the configured <see cref="BentoOptions.SiteUuid"/>.</summary>
     [JsonPropertyName("site_uuid")]
     public string SiteUuid { get; init; } = string.Empty;
 }

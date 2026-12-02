@@ -49,7 +49,7 @@ Alternatively, you can add the reference through Visual Studio.
 
 The Bento .NET SDK makes it quick and easy to send emails and track events in your .NET applications. We provide powerful and customizable APIs that can be used out-of-the-box to manage subscribers, track events, and send transactional emails. We also expose low-level APIs so that you can build fully custom experiences.
 
-Get started with our [📚 integration guides](https://docs.bentonow.com), or [📘 browse the SDK reference](https://docs.bentonow.com/subscribers).
+Get started with our [📚 integration guides](https://bentonow.com/docs), or [📘 browse the SDK reference](https://bentonow.com/docs/subscribers).
 
 # Table of Contents
 
@@ -84,7 +84,8 @@ Get started with our [📚 integration guides](https://docs.bentonow.com), or [�
 -   **Event Tracking**: Easily track custom events and user behavior in your .NET application
 -   **Email Integration**: Send transactional emails via Bento
 -   **Subscriber Management**: Import and manage subscribers directly from your .NET app
--   **API Access**: Full access to Bento's REST API for advanced operations
+-   **API Access**: Every endpoint of Bento's REST API (snapshot of 2026-11-17): subscribers, exports, segments, sequences, workflows, templates, broadcasts, stats, chat, push, delivery and data deletion
+-   **Reliable**: `CancellationToken` on every call, automatic retry of HTTP 429 (and 503 on GET) honoring `Retry-After`, culture-invariant query strings
 -   **.NET-friendly**: Designed to work smoothly with .NET conventions and best practices
 
 ## Requirements
@@ -117,7 +118,55 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Register Bento services
 builder.Services.AddBentoClient(builder.Configuration);
+
+// ...or set the options in code
+builder.Services.AddBentoClient(options =>
+{
+    options.PublishableKey = "bento-publishable-key";
+    options.SecretKey = "bento-secret-key";
+    options.SiteUuid = "bento-site-uuid";
+    options.MaxRetries = 2;                              // retries after 429 (and 503 on GET); 0 turns them off
+    options.MaxRetryDelay = TimeSpan.FromSeconds(30);    // longer Retry-After values are returned, not waited for
+    options.Timeout = TimeSpan.FromSeconds(30);          // per attempt; default is HttpClient's 100 seconds
+});
 ```
+
+### Calling conventions
+
+-   Every call has two forms: `XAsync<T>(...)` returns the raw `BentoResponse<T>` (`Success`, `Data`, `Error`, `StatusCode`, `RawContent`, `RetryAfter`) and never throws on HTTP errors; `XAsync(...)` returns the model, unwraps Bento's `{ "data": ... }` envelope and throws `BentoException` (with `StatusCode`) on failure. Lookups of a single record return `null` when Bento answers 404 or finds nothing.
+-   Every method takes an optional `CancellationToken`.
+-   The client adds `site_uuid` to every query string and to JSON bodies of POST, PATCH and DELETE. Pass query values raw: the client encodes them once.
+-   Batch limits are checked before sending: 1000 subscribers or events, 60 emails, 100 commands, 15 broadcasts per request.
+
+### Services
+
+| Service | Endpoints |
+|---|---|
+| `IBentoSubscriberService` | find, create, import, search, activity, commands |
+| `IBentoExportService` | `fetch/exports`, `fetch/exports/events` (cursor paging, `IAsyncEnumerable` helpers) |
+| `IBentoEventService` | `batch/events` |
+| `IBentoEmailService` | `batch/emails` |
+| `IBentoCommandService` | `fetch/commands` |
+| `IBentoTagService` / `IBentoFieldService` | tags (list, create, discard) and fields (list, create) |
+| `IBentoBroadcastService` | list, get, create, update broadcasts; authors |
+| `IBentoSegmentService` | list, get, match, update segments |
+| `IBentoSequenceService` | list sequences, add a sequence email |
+| `IBentoWorkflowService` | list, get, stats, proposals |
+| `IBentoTemplateService` | get and update templates, render (Liquid check, never sends), test send |
+| `IBentoUploadService` | image uploads |
+| `IBentoFormService` | form responses |
+| `IBentoStatsService` | site, segment, report and ads stats |
+| `IBentoDataDeletionService` | `data_deletion_requests` |
+| `IBentoDeliveryService` | delivery report and events (Transactional Platform) |
+| `IBentoChatService` / `IBentoPushService` | Bento Chat and push notifications |
+| `IBentoBlacklistService`, `IBentoValidationService`, `IBentoModerationService`, `IBentoGenderService` | experimental utilities |
+
+### Upgrading from 1.x
+
+-   `IBentoClient` gained `PatchAsync` and `DeleteAsync`, and every method of the client and the services takes a `CancellationToken`: update your fakes and mocks.
+-   Typed methods unwrap the `data` envelope and throw `BentoException` on failure instead of returning empty objects or zeros: `FindSubscriberAsync` returns `SubscriberResponse?`, commands return `BentoBatchResult`, `GetTagsAsync()` returns `List<TagResponse>`, `ImportSubscribersResponse.Results`/`Failed` replace `Result`.
+-   Search is a GET with query filters (`tags`, `segment_id`, date ranges); blacklist uses `experimental/blacklist`; geolocation is obsolete (Bento always answers `{}`).
+-   Query objects use `[JsonPropertyName]` names and culture-invariant values.
 
 ## Usage
 
@@ -270,7 +319,7 @@ public class FieldExample
 > -   Implement rate limiting and delivery optimization
 > -   Get detailed analytics and reports
 >
-> See the [Building the Flow guide](https://docs.bentonow.com/deliverability/double_optin#building-the-flow) and [Event-Triggered Email Example](#event-triggered-email-with-flows) below for the recommended pattern.
+> See the [Building the Flow guide](https://bentonow.com/docs/deliverability/double_optin#building-the-flow) and [Event-Triggered Email Example](#event-triggered-email-with-flows) below for the recommended pattern.
 
 #### Direct Email Sending (API)
 
@@ -376,7 +425,7 @@ public class AuthCodeEmailExample
 > 6. Set up completion tracking for better analytics
 > 7. **Optional**: Configure click tracking in the Flow to automatically handle successful auth when user clicks the auth link, eliminating the need for `HandleSuccessfulAuth` method
 >
-> Learn more: [Flows Documentation](https://docs.bentonow.com/flows)
+> Learn more: [Flows Documentation](https://bentonow.com/docs/concepts/workflows)
 
 ### Broadcast Management
 
@@ -432,14 +481,17 @@ public class StatsExample
 
     public async Task StatsExamples()
     {
-        // Get site stats
-        var siteStatsResponse = await _statsService.GetSiteStatsAsync<dynamic>();
+        // Get site stats (SiteUuid defaults to the configured site)
+        var siteStats = await _statsService.GetSiteStatsAsync(new SiteStatsRequest());
 
         // Get segment stats
-        var segmentStatsResponse = await _statsService.GetSegmentStatsAsync<dynamic>("segment_id");
+        var segmentStats = await _statsService.GetSegmentStatsAsync(new SegmentStatsRequest { SegmentId = "segment_id" });
 
         // Get report stats
-        var reportStatsResponse = await _statsService.GetReportStatsAsync<dynamic>("report_id");
+        var reportStats = await _statsService.GetReportStatsAsync(new ReportStatsRequest { ReportId = "report_id" });
+
+        // Signups, customers and revenue by source over the last week
+        var adsStats = await _statsService.GetAdsStatsAsync(new AdsStatsRequest { Dimension = AdsStatsDimensions.Source, StartDate = "last week" });
     }
 }
 ```
@@ -482,20 +534,17 @@ public class ExperimentalExample
     private readonly IBentoValidationService _validationService;
     private readonly IBentoModerationService _moderationService;
     private readonly IBentoGenderService _genderService;
-    private readonly IBentoGeolocationService _geolocationService;
 
     public ExperimentalExample(
         IBentoBlacklistService blacklistService,
         IBentoValidationService validationService,
         IBentoModerationService moderationService,
-        IBentoGenderService genderService,
-        IBentoGeolocationService geolocationService)
+        IBentoGenderService genderService)
     {
         _blacklistService = blacklistService;
         _validationService = validationService;
         _moderationService = moderationService;
         _genderService = genderService;
-        _geolocationService = geolocationService;
     }
 
     public async Task ExperimentalExamples()
@@ -520,10 +569,7 @@ public class ExperimentalExample
             new GenderRequest("John Doe")
         );
 
-        // Geolocation
-        var geolocationResponse = await _geolocationService.GeolocateIpAsync<dynamic>(
-            new GeolocationRequest("1.1.1.1")
-        );
+        // IBentoGeolocationService is obsolete: Bento turned GeoIP lookup off and always answers {}.
     }
 }
 ```
@@ -547,11 +593,12 @@ dotnet run
 
 1. **Installation**: The SDK is available via NuGet for easy installation and updates
 2. The SDK uses .NET's HttpClient factory pattern for optimal performance
-3. All API requests return a `BentoResponse<T>` with standardized success/error handling
+3. Generic methods return a `BentoResponse<T>`; typed methods return models and throw `BentoException` on failure
 4. The SDK supports .NET's dependency injection for easy integration
 5. All services are interface-based for easy testing and mocking
 6. The SDK supports asynchronous operations throughout
-7. For more advanced usage, refer to the [Bento API Documentation](https://docs.bentonow.com)
+7. For more advanced usage, refer to the [Bento API Documentation](https://bentonow.com/docs/api/reference)
+8. Unit tests (`Bento.Tests`) run the real client against a fake HTTP handler: `dotnet test Bento.Tests`
 
 ## Contributing
 

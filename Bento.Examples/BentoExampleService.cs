@@ -181,7 +181,7 @@ public class BentoExampleService
         {
             var removeTagCommand = CommandRequestHelper.RemoveTag("test@example.com", "old-tag");
             var singleTypedResponse = await _commandService.ExecuteCommandAsync(removeTagCommand);
-            Console.WriteLine($"  → Execute single command (typed): Updated subscriber with ID={singleTypedResponse.Id}");
+            Console.WriteLine($"  → Execute single command (typed): queued {singleTypedResponse.Results} command(s)");
         }
         catch (BentoException ex)
         {
@@ -203,7 +203,7 @@ public class BentoExampleService
         try
         {
             var batchTypedResponse = await _commandService.ExecuteBatchCommandsAsync(batchCommands);
-            Console.WriteLine($"  → Execute batch commands (typed): Updated subscriber with ID={batchTypedResponse.Id}");
+            Console.WriteLine($"  → Execute batch commands (typed): queued {batchTypedResponse.Results} command(s)");
         }
         catch (BentoException ex)
         {
@@ -231,15 +231,15 @@ public class BentoExampleService
     {
         Console.WriteLine("\nTesting Blacklist Service:");
 
-        // Check domain and IP
-        var request = new BlacklistStatusRequest(
-            Domain: "example.com",
-            IpAddress: "1.1.1.1"
-        );
+        // One check per request: a domain or an IPv4 address, not both
+        var request = new BlacklistStatusRequest(Domain: "example.com");
+        var ipRequest = new BlacklistStatusRequest(IpAddress: "1.1.1.1");
 
         // Generic response
         var response = await _blacklistService.GetBlacklistStatusAsync<dynamic>(request);
-        Console.WriteLine($"Blacklist status response: {response.Success}");
+        Console.WriteLine($"Blacklist status response (domain): {response.Success}");
+        var ipResponse = await _blacklistService.GetBlacklistStatusAsync<dynamic>(ipRequest);
+        Console.WriteLine($"Blacklist status response (IP): {ipResponse.Success}");
 
         // Typed response with detailed results
         try
@@ -329,7 +329,9 @@ public class BentoExampleService
             IpAddress: "1.1.1.1"
         );
 
+#pragma warning disable CS0618 // Legacy endpoint: Bento answers {} since GeoIP lookup was turned off.
         var response = await _geolocationService.GeolocateIpAsync<dynamic>(request);
+#pragma warning restore CS0618
         Console.WriteLine($"IP geolocation response: {response.Success}");
     }
 
@@ -513,7 +515,7 @@ public class BentoExampleService
         try
         {
             var findTypedResponse = await _subscriberService.FindSubscriberAsync("test@example.com");
-            Console.WriteLine($"  → Find subscriber (typed): Found subscriber with ID={findTypedResponse.Id}");
+            Console.WriteLine($"  → Find subscriber (typed): {(findTypedResponse == null ? "not found" : "found subscriber with ID=" + findTypedResponse.Id)}");
         }
         catch (BentoException ex)
         {
@@ -525,7 +527,7 @@ public class BentoExampleService
         {
             var findRequest = new FindSubscriberRequest { Email = "test@example.com" };
             var findRequestResponse = await _subscriberService.FindSubscriberAsync(findRequest);
-            Console.WriteLine($"  → Find subscriber (request): Found subscriber with ID={findRequestResponse.Id}");
+            Console.WriteLine($"  → Find subscriber (request): {(findRequestResponse == null ? "not found" : "found subscriber with ID=" + findRequestResponse.Id)}");
         }
         catch (BentoException ex)
         {
@@ -578,7 +580,7 @@ public class BentoExampleService
         try
         {
             var importTypedResponse = await _subscriberService.ImportSubscribersAsync(subscribers);
-            Console.WriteLine($"  → Import {subscribers.Count} subscribers (typed): Processed {importTypedResponse.Result} subscribers");
+            Console.WriteLine($"  → Import {subscribers.Count} subscribers (typed): Processed {importTypedResponse.Results} subscribers");
         }
         catch (BentoException ex)
         {
@@ -616,7 +618,7 @@ public class BentoExampleService
         {
             var removeTagCommand = CommandRequestHelper.RemoveTag("test@example.com", "old-tag");
             var commandTypedResponse = await _subscriberService.RunCommandAsync(removeTagCommand);
-            Console.WriteLine($"  → Run remove tag command (typed): Updated subscriber with ID={commandTypedResponse.Id}");
+            Console.WriteLine($"  → Run remove tag command (typed): queued {commandTypedResponse.Results} command(s)");
         }
         catch (BentoException ex)
         {
@@ -638,7 +640,7 @@ public class BentoExampleService
         try
         {
             var batchTypedResponse = await _subscriberService.RunCommandsAsync(batchCommands);
-            Console.WriteLine($"  → Run batch commands (typed): Updated subscriber with ID={batchTypedResponse.Id}");
+            Console.WriteLine($"  → Run batch commands (typed): queued {batchTypedResponse.Results} command(s)");
         }
         catch (BentoException ex)
         {
@@ -655,11 +657,18 @@ public class BentoExampleService
         Console.WriteLine($"  → Get tags (generic): Success={getTagsResponse.Success}");
 
         // Get all tags (typed version)
-        var tags = await _tagService.GetTagsAsync();
-        Console.WriteLine($"  → Get tags (typed): Count={tags?.Count ?? 0}");
-        if (tags?.Any() == true)
+        try
         {
-            Console.WriteLine($"  → First tag: {tags.First().Attributes?.Name}");
+            var tags = await _tagService.GetTagsAsync();
+            Console.WriteLine($"  → Get tags (typed): Count={tags.Count}");
+            if (tags.Any())
+            {
+                Console.WriteLine($"  → First tag: {tags.First().Attributes?.Name}");
+            }
+        }
+        catch (BentoException ex)
+        {
+            Console.WriteLine($"  → Get tags (typed): Failed - {ex.Message}");
         }
 
         // Create a new tag (generic version)
@@ -668,8 +677,15 @@ public class BentoExampleService
         Console.WriteLine($"  → Create tag 'sdk:dotnet' (generic): Success={createTagResponse.Success}");
 
         // Create a new tag (typed version)
-        var newTag = await _tagService.CreateTagAsync(new TagRequest("sdk:dotnet:typed"));
-        Console.WriteLine($"  → Create tag 'sdk:dotnet:typed' (typed): Success={newTag != null}, Name={newTag?.Attributes?.Name}");
+        try
+        {
+            var newTag = await _tagService.CreateTagAsync(new TagRequest("sdk:dotnet:typed"));
+            Console.WriteLine($"  → Create tag 'sdk:dotnet:typed' (typed): Name={newTag.Attributes?.Name}");
+        }
+        catch (BentoException ex)
+        {
+            Console.WriteLine($"  → Create tag (typed): Failed - {ex.Message}");
+        }
     }
 
     private async Task RunFieldExample()
@@ -725,8 +741,15 @@ public class BentoExampleService
         );
 
         // Using typed response
-        var typedResponse = await _emailService.SendEmailAsync(emailRequest);
-        Console.WriteLine($"  → Send simple email: Queued emails count={typedResponse.Results}");
+        try
+        {
+            var typedResponse = await _emailService.SendEmailAsync(emailRequest);
+            Console.WriteLine($"  → Send simple email: Queued emails count={typedResponse.Results}");
+        }
+        catch (BentoException ex)
+        {
+            Console.WriteLine($"  → Send simple email: Failed - {ex.Message}");
+        }
 
         // Example 2: Email with personalizations
         var personalizedEmailRequest = new EmailRequest(
@@ -743,8 +766,15 @@ public class BentoExampleService
             }
         );
 
-        var personalizedResponse = await _emailService.SendEmailAsync(personalizedEmailRequest);
-        Console.WriteLine($"  → Send personalized email: Queued emails count={personalizedResponse.Results}");
+        try
+        {
+            var personalizedResponse = await _emailService.SendEmailAsync(personalizedEmailRequest);
+            Console.WriteLine($"  → Send personalized email: Queued emails count={personalizedResponse.Results}");
+        }
+        catch (BentoException ex)
+        {
+            Console.WriteLine($"  → Send personalized email: Failed - {ex.Message}");
+        }
 
         // Example 3: Batch emails
         var batchEmails = new[]
@@ -763,8 +793,15 @@ public class BentoExampleService
             )
         };
 
-        var batchResponse = await _emailService.SendBatchEmailsAsync(batchEmails);
-        Console.WriteLine($"  → Send batch emails: Queued emails count={batchResponse.Results}");
+        try
+        {
+            var batchResponse = await _emailService.SendBatchEmailsAsync(batchEmails);
+            Console.WriteLine($"  → Send batch emails: Queued emails count={batchResponse.Results}");
+        }
+        catch (BentoException ex)
+        {
+            Console.WriteLine($"  → Send batch emails: Failed - {ex.Message}");
+        }
 
         // Using generic response for custom handling
         var genericResponse = await _emailService.SendEmailAsync<dynamic>(emailRequest);

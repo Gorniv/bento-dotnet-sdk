@@ -1,287 +1,186 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
+using Bento.Extensions;
 using Bento.Models;
 
 namespace Bento.Services;
 
-/// <summary>
-/// Implementation of subscriber management service for Bento API.
-/// Provides functionality for creating, finding, searching, importing subscribers and running commands.
-/// See <see href="https://docs.bentonow.com/subscribers" /> for API documentation.
-/// </summary>
+/// <inheritdoc />
 public class BentoSubscriberService : IBentoSubscriberService
 {
     private readonly IBentoClient _client;
 
-    /// <summary>
-    /// Initializes a new instance of the BentoSubscriberService
-    /// </summary>
-    /// <param name="client">Bento HTTP client for API communication</param>
-    /// <exception cref="ArgumentNullException">Thrown when client is null</exception>
     public BentoSubscriberService(IBentoClient client)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
     }
 
     /// <inheritdoc />
-    public Task<BentoResponse<T>> FindSubscriberAsync<T>(string email, string? uuid = null)
+    public Task<BentoResponse<T>> FindSubscriberAsync<T>(string email, string? uuid = null, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(email)) 
-            throw new ArgumentNullException(nameof(email));
+        var hasUuid = !string.IsNullOrWhiteSpace(uuid);
+        if (string.IsNullOrWhiteSpace(email) && !hasUuid)
+            throw new ArgumentNullException(nameof(email), "Either an email or a UUID is required");
 
         // Raw values: BentoClient URL-encodes query parameters itself.
-        var queryParams = new { email, uuid = !string.IsNullOrWhiteSpace(uuid) ? uuid : null };
-        
-        return _client.GetAsync<T>("fetch/subscribers", queryParams);
+        var query = new { email = string.IsNullOrWhiteSpace(email) ? null : email, uuid = hasUuid ? uuid : null };
+        return _client.GetAsync<T>("fetch/subscribers", query, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<SubscriberResponse> FindSubscriberAsync(string email, string? uuid = null)
+    public async Task<SubscriberResponse?> FindSubscriberAsync(string email, string? uuid = null, CancellationToken cancellationToken = default)
     {
-        var response = await FindSubscriberAsync<SubscriberResponse>(email, uuid);
-        if (response.Success && response.Data != null)
+        var response = await FindSubscriberAsync<BentoData<SubscriberResponse>>(email, uuid, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return response.Data;
+            return null;
         }
-        throw new BentoException(response.Error ?? "Find subscriber failed", response.StatusCode);
+
+        response.ThrowIfFailed("Find subscriber");
+        return response.Data?.Data;
     }
 
     /// <inheritdoc />
-    public Task<BentoResponse<T>> FindSubscriberAsync<T>(FindSubscriberRequest request)
+    public Task<BentoResponse<T>> FindSubscriberAsync<T>(FindSubscriberRequest request, CancellationToken cancellationToken = default)
     {
-        if (request == null) 
-            throw new ArgumentNullException(nameof(request));
-
+        if (request == null) throw new ArgumentNullException(nameof(request));
         if (string.IsNullOrWhiteSpace(request.Email) && string.IsNullOrWhiteSpace(request.Uuid))
             throw new ArgumentException("Either Email or Uuid must be provided", nameof(request));
 
-        return FindSubscriberAsync<T>(request.Email ?? string.Empty, request.Uuid);
+        return FindSubscriberAsync<T>(request.Email ?? string.Empty, request.Uuid, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<SubscriberResponse> FindSubscriberAsync(FindSubscriberRequest request)
+    public Task<SubscriberResponse?> FindSubscriberAsync(FindSubscriberRequest request, CancellationToken cancellationToken = default)
     {
-        var response = await FindSubscriberAsync<SubscriberResponse>(request);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Find subscriber failed", response.StatusCode);
+        if (request == null) throw new ArgumentNullException(nameof(request));
+        if (string.IsNullOrWhiteSpace(request.Email) && string.IsNullOrWhiteSpace(request.Uuid))
+            throw new ArgumentException("Either Email or Uuid must be provided", nameof(request));
+
+        return FindSubscriberAsync(request.Email ?? string.Empty, request.Uuid, cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<BentoResponse<T>> CreateSubscriberAsync<T>(SubscriberRequest subscriber)
+    public Task<BentoResponse<T>> CreateSubscriberAsync<T>(SubscriberRequest subscriber, CancellationToken cancellationToken = default)
     {
-        if (subscriber == null) 
-            throw new ArgumentNullException(nameof(subscriber));
-        
-        if (string.IsNullOrWhiteSpace(subscriber.Email))
-            throw new ArgumentException("Email is required", nameof(subscriber));
+        if (subscriber == null) throw new ArgumentNullException(nameof(subscriber));
+        if (string.IsNullOrWhiteSpace(subscriber.Email)) throw new ArgumentException("Email is required", nameof(subscriber));
 
-        // Transform subscriber to include custom fields as separate properties at the same level
-        var subscriberData = new Dictionary<string, object>
+        // Custom fields sit next to the documented keys: don't replace this with plain serialization of the record.
+        return _client.PostAsync<T>("fetch/subscribers", new { subscriber = BentoRequestHelpers.SubscriberItem(subscriber) }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<SubscriberResponse> CreateSubscriberAsync(SubscriberRequest subscriber, CancellationToken cancellationToken = default)
+    {
+        var response = await CreateSubscriberAsync<BentoData<SubscriberResponse>>(subscriber, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Create subscriber").Data
+               ?? throw new BentoException("Create subscriber: Bento returned no subscriber", response.StatusCode);
+    }
+
+    /// <inheritdoc />
+    public Task<BentoResponse<T>> ImportSubscribersAsync<T>(IEnumerable<SubscriberRequest> subscribers, CancellationToken cancellationToken = default)
+    {
+        var list = BentoRequestHelpers.Batch(subscribers, BentoRequestHelpers.MaxSubscribersPerImport, nameof(subscribers), "subscriber");
+        if (list.Any(s => string.IsNullOrWhiteSpace(s.Email)))
+            throw new ArgumentException("All subscribers must have valid email addresses", nameof(subscribers));
+
+        var request = new { subscribers = list.Select(BentoRequestHelpers.SubscriberItem).ToList() };
+        return _client.PostAsync<T>("batch/subscribers", request, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ImportSubscribersResponse> ImportSubscribersAsync(IEnumerable<SubscriberRequest> subscribers, CancellationToken cancellationToken = default)
+    {
+        var response = await ImportSubscribersAsync<ImportSubscribersResponse>(subscribers, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Import subscribers");
+    }
+
+    /// <inheritdoc />
+    public Task<BentoResponse<T>> SearchSubscribersAsync<T>(SearchSubscribersRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request == null) throw new ArgumentNullException(nameof(request));
+        if (request.Page < 1) throw new ArgumentException("Page must be greater than 0", nameof(request));
+
+        var query = new Dictionary<string, object?>
         {
-            ["email"] = subscriber.Email
+            ["page"] = request.Page,
+            ["tags"] = BentoRequestHelpers.Tags(request.Tags),
+            ["segment_id"] = request.SegmentId
         };
+        BentoRequestHelpers.AddDateFilter(query, "created_at", request.CreatedAt);
+        BentoRequestHelpers.AddDateFilter(query, "updated_at", request.UpdatedAt);
+        BentoRequestHelpers.AddDateFilter(query, "last_event_at", request.LastEventAt);
+        BentoRequestHelpers.AddDateFilter(query, "unsubscribed_at", request.UnsubscribedAt);
 
-        if (!string.IsNullOrEmpty(subscriber.FirstName))
-            subscriberData["first_name"] = subscriber.FirstName;
-
-        if (!string.IsNullOrEmpty(subscriber.LastName))
-            subscriberData["last_name"] = subscriber.LastName;
-
-        if (subscriber.Tags != null && subscriber.Tags.Any())
-            subscriberData["tags"] = string.Join(",", subscriber.Tags.Where(tag => !string.IsNullOrWhiteSpace(tag)));
-
-        if (subscriber.RemoveTags != null && subscriber.RemoveTags.Any())
-            subscriberData["remove_tags"] = string.Join(",", subscriber.RemoveTags.Where(tag => !string.IsNullOrWhiteSpace(tag)));
-
-        // Add custom fields as separate properties at the same level
-        // don't replace this code by simple json serialization
-        if (subscriber.Fields != null)
-        {
-            foreach (var field in subscriber.Fields)
-            {
-                subscriberData[field.Key] = field.Value;
-            }
-        }
-
-        var request = new { subscriber = subscriberData };
-        return _client.PostAsync<T>("fetch/subscribers", request);
+        return _client.GetAsync<T>("fetch/search", query, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<SubscriberResponse> CreateSubscriberAsync(SubscriberRequest subscriber)
+    public async Task<SearchSubscribersResponse> SearchSubscribersAsync(SearchSubscribersRequest request, CancellationToken cancellationToken = default)
     {
-        var response = await CreateSubscriberAsync<SubscriberResponse>(subscriber);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Create subscriber failed", response.StatusCode);
+        var response = await SearchSubscribersAsync<SearchSubscribersResponse>(request, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Search subscribers");
     }
 
     /// <inheritdoc />
-    public Task<BentoResponse<T>> ImportSubscribersAsync<T>(IEnumerable<SubscriberRequest> subscribers)
+    public Task<BentoResponse<T>> GetSubscriberActivityAsync<T>(string? email, string? uuid = null, int? limit = null,
+        CancellationToken cancellationToken = default)
     {
-        if (subscribers == null) 
-            throw new ArgumentNullException(nameof(subscribers));
+        if (string.IsNullOrWhiteSpace(email) && string.IsNullOrWhiteSpace(uuid))
+            throw new ArgumentException("Either an email or a UUID is required", nameof(email));
+        if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit), limit, "Limit must be from 1 to 100");
 
-        var subscribersList = subscribers.ToList();
-        
-        if (subscribersList.Count == 0)
-            throw new ArgumentException("At least one subscriber is required", nameof(subscribers));
-            
-        if (subscribersList.Count > 1000)
-            throw new ArgumentException("Maximum 1000 subscribers per request", nameof(subscribers));
-
-        foreach (var sub in subscribersList)
+        var query = new
         {
-            if (string.IsNullOrWhiteSpace(sub.Email))
-                throw new ArgumentException("All subscribers must have valid email addresses", nameof(subscribers));
-        }
-
-        // Transform subscribers to include custom fields as separate properties at the same level
-        var subscribersData = subscribersList.Select(s =>
-        {
-            var subscriberData = new Dictionary<string, object>
-            {
-                ["email"] = s.Email
-            };
-
-            if (!string.IsNullOrEmpty(s.FirstName))
-                subscriberData["first_name"] = s.FirstName;
-
-            if (!string.IsNullOrEmpty(s.LastName))
-                subscriberData["last_name"] = s.LastName;
-
-            if (s.Tags != null && s.Tags.Any())
-                subscriberData["tags"] = string.Join(",", s.Tags.Where(tag => !string.IsNullOrWhiteSpace(tag)));
-
-            if (s.RemoveTags != null && s.RemoveTags.Any())
-                subscriberData["remove_tags"] = string.Join(",", s.RemoveTags.Where(tag => !string.IsNullOrWhiteSpace(tag)));
-
-            // Add custom fields as separate properties at the same level
-            if (s.Fields != null)
-            {
-                foreach (var field in s.Fields)
-                {
-                    subscriberData[field.Key] = field.Value;
-                }
-            }
-
-            return subscriberData;
-        }).ToList();
-
-        var request = new { subscribers = subscribersData };
-        return _client.PostAsync<T>("batch/subscribers", request);
-    }
-
-    /// <inheritdoc />
-    public async Task<ImportSubscribersResponse> ImportSubscribersAsync(IEnumerable<SubscriberRequest> subscribers)
-    {
-        var response = await ImportSubscribersAsync<ImportSubscribersResponse>(subscribers);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Import subscribers failed", response.StatusCode);
-    }
-
-    /// <inheritdoc />
-    public Task<BentoResponse<T>> SearchSubscribersAsync<T>(SearchSubscribersRequest request)
-    {
-        if (request == null) 
-            throw new ArgumentNullException(nameof(request));
-
-        if (request.Page < 1)
-            throw new ArgumentException("Page must be greater than 0", nameof(request));
-
-        var requestBody = new
-        {
-            page = request.Page,
-            created_at = request.CreatedAt != null ? new { gt = request.CreatedAt.Gt, lt = request.CreatedAt.Lt } : null,
-            updated_at = request.UpdatedAt != null ? new { gt = request.UpdatedAt.Gt, lt = request.UpdatedAt.Lt } : null,
-            last_event_at = request.LastEventAt != null ? new { gt = request.LastEventAt.Gt, lt = request.LastEventAt.Lt } : null,
-            unsubscribed_at = request.UnsubscribedAt != null ? new { gt = request.UnsubscribedAt.Gt, lt = request.UnsubscribedAt.Lt } : null
+            email = string.IsNullOrWhiteSpace(email) ? null : email,
+            uuid = string.IsNullOrWhiteSpace(uuid) ? null : uuid,
+            limit
         };
-
-        // According to docs, this should be GET with request body, but we'll use POST for better compatibility
-        return _client.PostAsync<T>("fetch/search", requestBody);
+        return _client.GetAsync<T>("fetch/subscribers/activity", query, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<SearchSubscribersResponse> SearchSubscribersAsync(SearchSubscribersRequest request)
+    public async Task<BentoResource<SubscriberActivityAttributes>?> GetSubscriberActivityAsync(string? email, string? uuid = null, int? limit = null,
+        CancellationToken cancellationToken = default)
     {
-        var response = await SearchSubscribersAsync<SearchSubscribersResponse>(request);
-        if (response.Success && response.Data != null)
+        var response = await GetSubscriberActivityAsync<BentoData<BentoResource<SubscriberActivityAttributes>>>(email, uuid, limit, cancellationToken)
+            .ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Search subscribers failed", response.StatusCode);
-    }
-
-    /// <inheritdoc />
-    public Task<BentoResponse<T>> RunCommandAsync<T>(CommandRequest command)
-    {
-        if (command == null) 
-            throw new ArgumentNullException(nameof(command));
-            
-        if (string.IsNullOrWhiteSpace(command.Command))
-            throw new ArgumentException("Command is required", nameof(command));
-            
-        if (string.IsNullOrWhiteSpace(command.Email))
-            throw new ArgumentException("Email is required", nameof(command));
-
-        var request = new { command = new[] { command } };
-        return _client.PostAsync<T>("fetch/commands", request);
-    }
-
-    /// <inheritdoc />
-    public async Task<SubscriberResponse> RunCommandAsync(CommandRequest command)
-    {
-        var response = await RunCommandAsync<SubscriberResponse>(command);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Run command failed", response.StatusCode);
-    }
-
-    /// <inheritdoc />
-    public Task<BentoResponse<T>> RunCommandsAsync<T>(IEnumerable<CommandRequest> commands)
-    {
-        if (commands == null) 
-            throw new ArgumentNullException(nameof(commands));
-
-        var commandsList = commands.ToList();
-        
-        if (commandsList.Count == 0)
-            throw new ArgumentException("At least one command is required", nameof(commands));
-
-        foreach (var cmd in commandsList)
-        {
-            if (string.IsNullOrWhiteSpace(cmd.Command))
-                throw new ArgumentException("All commands must have valid Command property", nameof(commands));
-                
-            if (string.IsNullOrWhiteSpace(cmd.Email))
-                throw new ArgumentException("All commands must have valid Email property", nameof(commands));
+            return null;
         }
 
-        var request = new { command = commandsList };
-        return _client.PostAsync<T>("fetch/commands", request);
+        response.ThrowIfFailed("Get subscriber activity");
+        return response.Data?.Data;
     }
 
     /// <inheritdoc />
-    public async Task<SubscriberResponse> RunCommandsAsync(IEnumerable<CommandRequest> commands)
+    public Task<BentoResponse<T>> RunCommandAsync<T>(CommandRequest command, CancellationToken cancellationToken = default)
     {
-        var response = await RunCommandsAsync<SubscriberResponse>(commands);
-        if (response.Success && response.Data != null)
-        {
-            return response.Data;
-        }
-        throw new BentoException(response.Error ?? "Run commands failed", response.StatusCode);
+        if (command == null) throw new ArgumentNullException(nameof(command));
+        return RunCommandsAsync<T>(new[] { command }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<BentoBatchResult> RunCommandAsync(CommandRequest command, CancellationToken cancellationToken = default)
+    {
+        var response = await RunCommandAsync<BentoBatchResult>(command, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Run command");
+    }
+
+    /// <inheritdoc />
+    public Task<BentoResponse<T>> RunCommandsAsync<T>(IEnumerable<CommandRequest> commands, CancellationToken cancellationToken = default) =>
+        _client.PostAsync<T>("fetch/commands", new BatchCommandRequest { Command = BentoCommandService.Validate(commands) }, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<BentoBatchResult> RunCommandsAsync(IEnumerable<CommandRequest> commands, CancellationToken cancellationToken = default)
+    {
+        var response = await RunCommandsAsync<BentoBatchResult>(commands, cancellationToken).ConfigureAwait(false);
+        return response.GetDataOrThrow("Run commands");
     }
 }
