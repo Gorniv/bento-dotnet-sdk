@@ -146,6 +146,15 @@ public sealed class SubscriberServiceTests
         Assert.Equal("$open", activity.Attributes.Summary.LastEngagement!.Type);
         Assert.Single(activity.Attributes.RecentEvents!);
 
+        bento.Returns("""
+            {"data":{"id":"u-2","type":"subscriber_activity","attributes":{"email":"c@b.com","uuid":"u-2",
+            "summary":{"event_count":null,"last_event_at":null,"last_email_opened_at":"2026-01-05T08:00:00Z","last_email_clicked_at":null,
+            "last_visit_at":null,"last_engagement":null},"recent_events":[]}}}
+            """);
+        var quiet = await service.GetSubscriberActivityAsync("c@b.com");
+        Assert.Null(quiet!.Attributes!.Summary!.EventCount);
+        Assert.Equal(new DateTimeOffset(2026, 1, 5, 8, 0, 0, TimeSpan.Zero), quiet.Attributes.Summary.LastEmailOpenedAt);
+
         bento.Returns("""{"error":"not a subscriber"}""", HttpStatusCode.NotFound);
         Assert.Null(await service.GetSubscriberActivityAsync("x@b.com"));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetSubscriberActivityAsync("a@b.com", limit: 101));

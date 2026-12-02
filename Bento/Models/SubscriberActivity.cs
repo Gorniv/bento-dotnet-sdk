@@ -30,8 +30,9 @@ public record SubscriberActivityAttributes
 /// <summary>Counters and last-seen times; each time is null when it never happened.</summary>
 public record SubscriberActivitySummary
 {
+    /// <summary>Number of events; Bento sends null for a subscriber who never had one.</summary>
     [JsonPropertyName("event_count")]
-    public int EventCount { get; init; }
+    public int? EventCount { get; init; }
 
     [JsonPropertyName("last_event_at")]
     public DateTimeOffset? LastEventAt { get; init; }
